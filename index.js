@@ -1,36 +1,15 @@
 import { saveSettingsDebounced } from '../../../../script.js';
 import { extension_settings } from '../../../extensions.js';
 
-const settings = {
-    provider: {
-        claude: [],
-        openai: [],
-        google: [],
-        vertexai: [],
-    },
-    openai_model: undefined,
-    claude_model: undefined,
-    google_model: undefined,
-    vertexai_model: undefined,
-};
+const providers = ['claude', 'openai', 'google', 'vertexai'];
+const settings = { ...extension_settings.customModels };
+settings.provider = { ...settings.provider };
 
-Object.assign(settings, extension_settings.customModels ?? {});
-
-// 兼容老版本：之前没有 google / vertexai 字段的情况
-if (!settings.provider) {
-    settings.provider = {
-        claude: [],
-        openai: [],
-        google: [],
-        vertexai: [],
-    };
+function normalizeModels(value) {
+    const lines = typeof value === 'string' ? value.split('\n') : value;
+    if (!Array.isArray(lines)) return [];
+    return [...new Set(lines.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean))];
 }
-if (!settings.provider.claude) settings.provider.claude = [];
-if (!settings.provider.openai) settings.provider.openai = [];
-if (!settings.provider.google) settings.provider.google = [];
-if (!settings.provider.vertexai) settings.provider.vertexai = [];
-if (!('google_model' in settings)) settings.google_model = undefined;
-if (!('vertexai_model' in settings)) settings.vertexai_model = undefined;
 
 // old popups, ancient ST
 let popupCaller;
@@ -51,7 +30,9 @@ try {
     };
 }
 
-for (const [provider, models] of Object.entries(settings.provider)) {
+for (const provider of providers) {
+    const models = normalizeModels(settings.provider[provider]);
+    settings.provider[provider] = models;
     // 根据 provider 名去找对应的下拉框：
     // claude     -> #model_claude_select
     // openai     -> #model_openai_select
@@ -91,14 +72,16 @@ for (const [provider, models] of Object.entries(settings.provider)) {
             const prom = popupCaller(dom, popupType.TEXT, null, { okButton: 'Save' });
             const result = await prom;
             if (result == popupResult.AFFIRMATIVE) {
-                // 清空原数组，保持引用不变
-                while (models.pop());
-                models.push(...inp.value.split('\n').filter(it => it.length));
+                const previous = sel.value;
+                models.length = 0;
+                for (const name of normalizeModels(inp.value)) models.push(name);
                 extension_settings.customModels = settings;
                 saveSettingsDebounced();
                 populateOptGroup();
-                if (settings[`${provider}_model`] && models.includes(settings[`${provider}_model`])) {
-                    sel.value = settings[`${provider}_model`];
+                if (Array.from(sel.options).some(option => option.value === previous)) {
+                    sel.value = previous;
+                } else {
+                    sel.selectedIndex = sel.options.length ? 0 : -1;
                     sel.dispatchEvent(new Event('change', { bubbles: true }));
                 }
             }
@@ -128,8 +111,7 @@ for (const [provider, models] of Object.entries(settings.provider)) {
         sel.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    sel.addEventListener('change', (evt) => {
-        evt.stopImmediatePropagation();
+    sel.addEventListener('change', () => {
         if (settings[`${provider}_model`] != sel.value) {
             settings[`${provider}_model`] = sel.value;
             extension_settings.customModels = settings;
