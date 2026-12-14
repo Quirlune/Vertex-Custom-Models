@@ -69,12 +69,23 @@ for (const provider of providers) {
                     dom.append(inp);
                 }
             }
-            const prom = popupCaller(dom, popupType.TEXT, null, { okButton: 'Save' });
-            const result = await prom;
+            let result;
+            try {
+                result = await popupCaller(dom, popupType.TEXT, null, { okButton: 'Save' });
+            } catch (error) {
+                // 弹窗被关闭/异常时保持现有模型列表与选择不变，避免未处理的 Promise 拒绝
+                console.error('[CustomModels] Model editor failed:', error);
+                return;
+            }
             if (result == popupResult.AFFIRMATIVE) {
                 const previous = sel.value;
+                const nextModels = normalizeModels(inp.value);
+                const unchanged = nextModels.length === models.length
+                    && nextModels.every((name, index) => name === models[index]);
+                // 内容未变化时不重建下拉项、不写设置
+                if (unchanged) return;
                 models.length = 0;
-                for (const name of normalizeModels(inp.value)) models.push(name);
+                for (const name of nextModels) models.push(name);
                 extension_settings.customModels = settings;
                 saveSettingsDebounced();
                 populateOptGroup();
